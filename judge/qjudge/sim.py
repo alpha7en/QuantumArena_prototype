@@ -158,3 +158,34 @@ def run_classical(ops, xs: np.ndarray):
         else:
             raise Unsupported(k)
     return x, ph
+
+
+# ---------------------------------------------------------------- большие схемы: Qiskit Aer
+
+AER_FROM = 16   # с этого числа кубитов Aer (C++, слияние гейтов) быстрее numpy; ниже — накладные расходы Aer ~2 мс
+
+
+def run_aer(qc, inputs: np.ndarray, threads: int = 1) -> np.ndarray:
+    """Те же входы-столбцы через Qiskit Aer. threads=1: каждый поток проверки — один процесс, без борьбы за ядра."""
+    from qiskit import QuantumCircuit
+    from qiskit_aer import AerSimulator
+    import qiskit_aer.library  # noqa: F401 — регистрирует set_statevector/save_statevector
+
+    N = qc.num_qubits
+    circs = []
+    for j in range(inputs.shape[1]):
+        c = QuantumCircuit(N)
+        c.set_statevector(inputs[:, j])
+        c.compose(qc, inplace=True)
+        c.save_statevector()
+        circs.append(c)
+    res = AerSimulator(method="statevector", max_parallel_threads=threads).run(circs).result()
+    return np.stack([np.asarray(res.get_statevector(j)) for j in range(len(circs))], axis=1)
+
+
+def aer_available() -> bool:
+    try:
+        import qiskit_aer  # noqa: F401
+        return True
+    except ImportError:
+        return False

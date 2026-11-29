@@ -105,7 +105,10 @@ def check_isometry(qc, W, d_in, d_out, phase="global", tests="random2", rng=None
         X = random_inputs(d_in, k, rng)
     else:
         X = np.asarray(tests, dtype=complex)
-    out = sim.run_batch(ops, N, embed(X, d_in, N))
+    if N >= sim.AER_FROM and sim.aer_available() and not any(o.kind == "special" for o in ops):
+        out = sim.run_aer(qc, embed(X, d_in, N))
+    else:
+        out = sim.run_batch(ops, N, embed(X, d_in, N))
     return compare(out, W @ X, d_out, phase)
 
 
