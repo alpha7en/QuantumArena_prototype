@@ -16,7 +16,7 @@ def simon_oracle(n, s):
 
 def verify(solve, task, kit):
     rng = np.random.default_rng(5)
-    for n, s in ((2, 3), (3, 0b101), (3, 0b100), (4, 0b0110), (5, 0b10011)):
+    for n, s in ((2, 3), (3, 0b001), (3, 0b101), (3, 0b100), (4, 0b0110), (5, 0b10011)):
         oracle = kit.as_gate(simon_oracle(n, s))
         state = {"runs": 0, "error": ""}
 
