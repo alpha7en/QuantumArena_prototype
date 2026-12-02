@@ -7,7 +7,10 @@ from qiskit import QuantumCircuit
 def verify(solve, task, kit):
     rng = np.random.default_rng(12)
     budget = task["budget"]
-    for theta in (0.3, 0.8, 1.2, 2.0, 2.6, -0.7):
+    for scale, theta in (
+        (1.0, 0.3), (1.0, 0.8), (1.0, 1.2), (1.0, 2.0), (1.0, 2.6), (1.0, -0.7),
+        (-1.0, 0.8), (-1.0, 2.0),
+    ):
         state = {"runs": 0, "error": ""}
 
         def expval(qc):
@@ -19,15 +22,19 @@ def verify(solve, task, kit):
             (_, psi, _), = kit.run_dynamic(qc)
             probs = np.abs(psi) ** 2
             p0 = probs[0] + probs[1]                      # кубит 1 равен 0
-            return 2 * rng.binomial(budget["shots"], min(1.0, p0)) / budget["shots"] - 1
+            raw = 2 * rng.binomial(budget["shots"], min(1.0, p0)) / budget["shots"] - 1
+            return scale * raw
 
         got = solve(theta, expval)
         if state["error"]:
             return False, state["error"]
+        if state["runs"] < 2:
+            return False, "решение должно вычислять градиент через вызовы expval"
         if state["runs"] > budget["runs"]:
             return False, f"вызовов expval: {state['runs']}"
-        if abs(got - (-math.sin(2 * theta))) > budget["tolerance"]:
-            return False, f"theta={theta}: получено {got:.3f}, верно {-math.sin(2 * theta):.3f}"
+        expected = scale * (-math.sin(2 * theta))
+        if abs(got - expected) > budget["tolerance"]:
+            return False, f"theta={theta}: получено {got:.3f}, верно {expected:.3f}"
     return True, ""
 
 
@@ -49,4 +56,12 @@ def finite_difference(theta, expval):
     return (expval(_ansatz(theta + h, theta + h)) - expval(_ansatz(theta - h, theta - h))) / (2 * h)
 
 
-WRONG = {"оба угла сдвинуты одновременно": both_shifted, "конечная разность с шагом 0,05": finite_difference}
+def analytic_cheat(theta, expval):
+    return -math.sin(2 * theta)
+
+
+WRONG = {
+    "оба угла сдвинуты одновременно": both_shifted,
+    "конечная разность с шагом 0,05": finite_difference,
+    "аналитический ответ без вызовов expval": analytic_cheat,
+}
