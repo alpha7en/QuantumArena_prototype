@@ -351,3 +351,181 @@ def check_limits(qc, task, params):
         if m[key] > cap:
             return False, f"превышен лимит {key}: {m[key]} из {cap}"
     return True, ""
+
+
+# ---------------------------------------------------------------- шум (ярус L6, W4-NOISE)
+#
+# Точная симуляция матрицы плотности: никакой выборки, вердикт детерминирован и не зависит от удачи.
+# Модель шума — словарь из карточки задачи (поле noise.model):
+#   p1        — деполяризующий канал после каждого однокубитного гейта;
+#   p2        — двухкубитный деполяризующий канал после каждого двухкубитного гейта;
+#   p2_edges  — {"a-b": p} — своя вероятность для пары кубитов (неоднородное железо);
+#   p_idle    — дефазировка (Z с вероятностью p) на каждом простаивающем кубите в каждом слое.
+# Слои строятся жадно (ASAP), как в metrics()["depth"]. Гейты на трёх и более кубитах запрещены:
+# на железе их всё равно раскладывают, а модель шума должна видеть каждую двухкубитную операцию.
+
+NOISE_MAX_QUBITS = 8
+NOISE_TOL = 1e-9
+
+
+def _pauli_kraus(k, weights):
+    """Каналы Паули на k кубитах: weights — {метка Паули: вероятность}, остаток — на I."""
+    from qiskit.quantum_info import Kraus, Pauli
+
+    rest = 1.0 - sum(weights.values())
+    ops = [math.sqrt(max(rest, 0.0)) * np.eye(2 ** k)]
+    ops += [math.sqrt(p) * Pauli(label).to_matrix() for label, p in weights.items() if p > 0]
+    return Kraus(ops)
+
+
+def depolarizing(k, p):
+    """(1-p)·ρ + p·I/2^k ⊗ Tr ρ, записанный через 4^k операторов Паули."""
+    from itertools import product
+
+    labels = ["".join(s) for s in product("IXYZ", repeat=k)][1:]
+    return _pauli_kraus(k, {label: p / 4 ** k for label in labels})
+
+
+def _noise_p(model, qs):
+    if len(qs) > 2:
+        return 0.0  # только в бесшумной модели, см. noisy_layers
+    if len(qs) == 1:
+        return float(model.get("p1", 0.0))
+    edges = model.get("p2_edges") or {}
+    a, b = sorted(qs)
+    key = f"{a}-{b}"
+    return float(edges.get(key, model.get("p2", 0.0)))
+
+
+def noisy_layers(qc, allow_multi=False):
+    """Жадные слои: [(operation, кубиты)] по слоям. Барьеры пропускаются.
+
+    Гейты на трёх и более кубитах допустимы только в бесшумной модели (allow_multi): там шум задаёт
+    само условие задачи (канал между кодером и декодером), а не гейты участника.
+    """
+    times, layers = {}, []
+    for inst in qc.data:
+        name = inst.operation.name
+        if name in IGNORED:
+            continue
+        qs = [qc.find_bit(q).index for q in inst.qubits]
+        if name in NON_GATES or name == "delay" or inst.clbits:
+            raise ValueError(f"инструкция {name} запрещена: модель ошибок описывает только гейты")
+        if len(qs) > 2 and not allow_multi:
+            raise ValueError(f"гейт {name} на {len(qs)} кубитах запрещён: разложите его на одно- и двухкубитные")
+        t = max((times.get(q, 0) for q in qs), default=0)
+        for q in qs:
+            times[q] = t + 1
+        while len(layers) <= t:
+            layers.append([])
+        layers[t].append((inst.operation, qs))
+    return layers
+
+
+def noisy_run(qc, model, rho0=None, offset=0, total=None):
+    """Матрица плотности после схемы qc с шумом model.
+
+    Схема действует на кубиты offset..offset+qc.num_qubits-1 регистра из total кубитов (остальные —
+    бесшумные эталонные кубиты для точности процесса). Начальное состояние rho0 по умолчанию |0…0>.
+    """
+    from qiskit.quantum_info import DensityMatrix, Operator as _Op
+
+    n = qc.num_qubits
+    total = total if total is not None else n + offset
+    if total > NOISE_MAX_QUBITS:
+        raise ValueError(f"число кубитов: {total} из {NOISE_MAX_QUBITS} для точной симуляции матрицы плотности")
+    rho = rho0 if rho0 is not None else DensityMatrix.from_label("0" * total)
+    p_idle = float(model.get("p_idle", 0.0))
+    dephase = _pauli_kraus(1, {"Z": p_idle}) if p_idle > 0 else None
+    noiseless = not any(float(model.get(key, 0.0)) for key in ("p1", "p2", "p_idle")) and not any(
+        float(v) for v in (model.get("p2_edges") or {}).values()
+    )
+    for layer in noisy_layers(qc, allow_multi=noiseless):
+        touched = set()
+        for op, qs in layer:
+            args = [q + offset for q in qs]
+            rho = rho.evolve(_Op(op), qargs=args)
+            p = _noise_p(model, qs)
+            if p > 0:
+                rho = rho.evolve(depolarizing(len(qs), p), qargs=args)
+            touched.update(qs)
+        if dephase is not None:
+            for q in range(n):
+                if q not in touched:
+                    rho = rho.evolve(dephase, qargs=[q + offset])
+    return rho
+
+
+def pauli_channel(rho, qubits, weights):
+    """Шум из условия задачи: независимый канал Паули на каждом из qubits."""
+    ch = _pauli_kraus(1, weights)
+    for q in qubits:
+        rho = rho.evolve(ch, qargs=[q])
+    return rho
+
+
+def fidelity_to_state(rho, psi):
+    """⟨ψ|ρ|ψ⟩ для чистой цели ψ."""
+    psi = np.asarray(psi, dtype=complex)
+    return float(np.real(np.vdot(psi, np.asarray(rho.data) @ psi)))
+
+
+def bell_pairs(k):
+    """Максимально запутанное состояние k эталонных кубитов (0..k-1) с k кубитами системы (k..2k-1)."""
+    from qiskit.quantum_info import DensityMatrix
+
+    qc = QuantumCircuit(2 * k)
+    for i in range(k):
+        qc.h(i)
+        qc.cx(i, k + i)
+    return DensityMatrix(qc)
+
+
+def choi_vector(U):
+    """Чистое состояние (I ⊗ U)|Φ⟩ в том же порядке кубитов, что bell_pairs."""
+    U = np.asarray(U, dtype=complex)
+    d = U.shape[0]
+    k = int(round(math.log2(d)))
+    phi = np.zeros(d * d, dtype=complex)
+    for i in range(d):
+        phi[i + d * i] = 1.0  # эталон — младшие биты, система — старшие
+    phi /= math.sqrt(d)
+    return np.kron(U, np.eye(d)) @ phi
+
+
+def process_fidelity(qc, U, model):
+    """Точность процесса F_e = ⟨Φ_U|ρ|Φ_U⟩ шумной реализации qc относительно унитарной U."""
+    k = qc.num_qubits
+    rho = noisy_run(qc, model, rho0=bell_pairs(k), offset=k, total=2 * k)
+    return fidelity_to_state(rho, choi_vector(U))
+
+
+def code_fidelity(encode, decode, channel, model=None):
+    """Точность хранения логического кубита: кодер, канал Паули из условия на всех кубитах, декодер.
+
+    Логический кубит — кубит 0 схем; он запутан с бесшумным эталонным кубитом, поэтому проверяются сразу
+    все входные состояния. Анциллы после декодера могут остаться в любом состоянии.
+    """
+    from qiskit.quantum_info import DensityMatrix, partial_trace
+
+    n = encode.num_qubits
+    if decode.num_qubits != n:
+        raise ValueError(f"число кубитов: у кодера {n}, у декодера {decode.num_qubits}")
+    model = model or {}
+    pre = QuantumCircuit(n + 1)
+    pre.h(0)
+    pre.cx(0, 1)
+    rho = noisy_run(encode, model, rho0=DensityMatrix(pre), offset=1, total=n + 1)
+    if channel:
+        rho = pauli_channel(rho, list(range(1, n + 1)), channel)
+    rho = noisy_run(decode, model, rho0=rho, offset=1, total=n + 1)
+    kept = partial_trace(rho, list(range(2, n + 1))) if n > 1 else rho
+    bell = np.array([1, 0, 0, 1], dtype=complex) / math.sqrt(2)
+    return fidelity_to_state(kept, bell)
+
+
+def noise_verdict(value, threshold, what="точность"):
+    """Сообщение для вердикта NZ (каскад судьи узнаёт его по слову «шум»)."""
+    if value + NOISE_TOL >= threshold:
+        return True, ""
+    return False, f"не выдержал шум: {what} {value:.4f} ниже порога {threshold:.4f}"
