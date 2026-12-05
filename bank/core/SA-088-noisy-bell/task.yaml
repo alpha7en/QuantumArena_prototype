@@ -1,0 +1,54 @@
+id: SA-088
+slug: noisy-bell
+title: Состояние Белла в шумном канале
+status: reference
+level: 2
+tree: {trunk: T5, branch: T5.5}
+facets:
+  input: zero
+  answer: fixed
+  params: []
+  gates: {mode: basis, set: [h, x, z, s, cx]}
+  coupling: all
+  ancilla: {kind: none, max: 0}
+  measure: none
+  check: fidelity
+qubits: {data: 2}
+noise:
+  model: {p1: 0.01, p2: 0.05}
+  metric: state_fidelity
+  threshold: 0.955
+  reference_value: 0.95775
+signature: 'solve() -> QuantumCircuit'
+method:
+  kind: constraint
+  elements: [состояние Белла, деполяризующий шум, число гейтов]
+  key_idea: 'Каждый гейт добавляет свою долю шума: верная, но длинная схема не проходит порог.'
+source: {kind: own, ref: 'демо v2 (noisy-bell), идея SR-120', note: 'условие и модель шума написаны для банка'}
+gui: true
+io:
+  input: '$|00\rangle$'
+  output: '$\frac{1}{\sqrt{2}}\left(|00\rangle+|11\rangle\right)$ с точностью не ниже порога при шуме'
+statement: |
+  Два кубита находятся в состоянии $|00\rangle$. Получите состояние
+  $$|\Phi^+\rangle=\frac{1}{\sqrt{2}}\left(|00\rangle+|11\rangle\right).$$
+  Глобальная фаза не учитывается.
+
+  Схема исполняется на шумном устройстве: после каждого однокубитного гейта действует деполяризующий
+  канал с вероятностью $p_1=0.01$, после каждого $CX$ — двухкубитный деполяризующий канал с
+  $p_2=0.05$:
+  $$\rho\mapsto(1-p)\,\rho+p\,\frac{I}{2^k}\otimes\operatorname{Tr}_k\rho .$$
+  Решение принимается, если без шума получается $|\Phi^+\rangle$, а с шумом точность
+  $F=\langle\Phi^+|\rho|\Phi^+\rangle$ не ниже $0.955$.
+
+  **Разрешено:** гейты $H$, $X$, $Z$, $S$, $CX$.
+hints:
+  - 'Без шума хватает двух гейтов. Сколько стоит каждый лишний?'
+  - 'Посчитайте $F$ для схемы из $H$ и $CX$: $(1-\tfrac{3}{4}p_1)$ и $(1-\tfrac{15}{16}p_2)$ — порядок величины.'
+editorial: |
+  $H$ на первом кубите и $CX$ дают $|\Phi^+\rangle$ за два гейта; точность при шуме $F\approx 0.958$.
+  Любой лишний гейт снижает $F$: пара $CX$, которая без шума ничего не меняет, опускает точность до
+  $0.889$, а лишний однокубитный гейт — до $0.951$. Порог $0.955$ лежит между ними.
+pitfalls:
+  - 'Добавить взаимно сокращающиеся гейты: без шума схема верна, с шумом — нет.'
+  - 'Получить $|\Phi^-\rangle$: точность к $|\Phi^+\rangle$ равна нулю.'

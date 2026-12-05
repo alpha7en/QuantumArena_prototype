@@ -116,6 +116,28 @@
       "properties": {"kind": {"enum": ["own", "adapted", "real"]}, "ref": {"type": "string"}, "note": {"type": "string"}}
     },
     "gui": {"type": "boolean"},
+    "noise": {
+      "description": "Шум как часть условия (ярус L6, вердикт NZ): модель шума гейтов, канал из условия, метрика и порог. Считается точно по матрице плотности, без выборки.",
+      "type": "object",
+      "required": ["model", "metric", "threshold"],
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "p1": {"type": "number", "minimum": 0, "maximum": 1},
+            "p2": {"type": "number", "minimum": 0, "maximum": 1},
+            "p_idle": {"type": "number", "minimum": 0, "maximum": 1},
+            "p2_edges": {"type": "object", "patternProperties": {"^[0-9]+-[0-9]+$": {"type": "number", "minimum": 0, "maximum": 1}}, "additionalProperties": false}
+          }
+        },
+        "channel": {"type": "object", "additionalProperties": false, "properties": {"X": {"type": "number", "minimum": 0, "maximum": 1}, "Y": {"type": "number", "minimum": 0, "maximum": 1}, "Z": {"type": "number", "minimum": 0, "maximum": 1}}},
+        "metric": {"enum": ["state_fidelity", "process_fidelity", "code_fidelity"]},
+        "threshold": {"type": "number", "minimum": 0, "maximum": 1},
+        "reference_value": {"type": "number", "minimum": 0, "maximum": 1}
+      }
+    },
     "io": {
       "type": "object",
       "required": ["input", "output"],
