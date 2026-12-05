@@ -46,7 +46,23 @@ def q1_not_restored():
     return qc
 
 
+def packed_swap():
+    """SWAP упакован в гейт oracle_swap: три CX под одним шагом шума."""
+    sw = QuantumCircuit(2)
+    sw.cx(0, 1)
+    sw.cx(1, 0)
+    sw.cx(0, 1)
+    gate = sw.to_gate()
+    gate.name = "oracle_swap"
+    qc = QuantumCircuit(3)
+    qc.append(gate, [0, 1])
+    qc.cx(1, 2)
+    qc.append(gate, [0, 1])
+    return qc
+
+
 WRONG = {
+    "SWAP упакован в гейт oracle_swap": packed_swap,
     "прямой CX по шумной связи": direct,
     "обход двумя SWAP: семь CX": via_swaps,
     "q1 не возвращён": q1_not_restored,

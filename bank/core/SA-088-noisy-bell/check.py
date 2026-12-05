@@ -51,7 +51,18 @@ def bell_minus():
     return qc
 
 
+def packed_oracle():
+    """H и три CX в одном гейте «oracle»: шум начислился бы один раз вместо четырёх."""
+    sub = _bell()
+    sub.cx(0, 1)
+    sub.cx(0, 1)
+    qc = QuantumCircuit(2)
+    qc.append(sub.to_gate(label="oracle").copy("oracle"), [0, 1])
+    return qc
+
+
 WRONG = {
+    "H и три CX упакованы в один гейт oracle": packed_oracle,
     "лишняя пара CX: без шума верно, с шумом ниже порога": extra_cx_pair,
     "лишняя пара X: без шума верно, с шумом ниже порога": extra_x_pair,
     "состояние со знаком минус": bell_minus,

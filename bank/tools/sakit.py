@@ -372,7 +372,10 @@ def _pauli_kraus(k, weights):
     """Каналы Паули на k кубитах: weights — {метка Паули: вероятность}, остаток — на I."""
     from qiskit.quantum_info import Kraus, Pauli
 
-    rest = 1.0 - sum(weights.values())
+    total = sum(float(p) for p in weights.values())
+    if any(float(p) < 0 for p in weights.values()) or total > 1.0 + 1e-12:
+        raise ValueError(f"канал Паули: вероятности должны быть неотрицательны и в сумме не больше 1, сейчас {total:g}")
+    rest = 1.0 - total
     ops = [math.sqrt(max(rest, 0.0)) * np.eye(2 ** k)]
     ops += [math.sqrt(p) * Pauli(label).to_matrix() for label, p in weights.items() if p > 0]
     return Kraus(ops)
@@ -391,10 +394,31 @@ def _noise_p(model, qs):
         return 0.0  # только в бесшумной модели, см. noisy_layers
     if len(qs) == 1:
         return float(model.get("p1", 0.0))
-    edges = model.get("p2_edges") or {}
     a, b = sorted(qs)
-    key = f"{a}-{b}"
-    return float(edges.get(key, model.get("p2", 0.0)))
+    edges = _edge_table(model)
+    return float(edges.get((a, b), model.get("p2", 0.0)))
+
+
+def _edge_table(model):
+    """p2_edges с ключами «a-b» в любом порядке → {(min, max): p}; дубликат пары с разными p — ошибка."""
+    out = {}
+    for key, p in (model.get("p2_edges") or {}).items():
+        a, b = (int(x) for x in str(key).split("-"))
+        pair = (min(a, b), max(a, b))
+        if pair in out and out[pair] != float(p):
+            raise ValueError(f"p2_edges: пара {pair[0]}-{pair[1]} задана дважды с разной вероятностью")
+        out[pair] = float(p)
+    return out
+
+
+def _is_library_gate(op):
+    """Гейт стандартной библиотеки Qiskit с тем же именем, а не свой гейт, названный «cx» или «h»."""
+    from qiskit.circuit.library import get_standard_gate_name_mapping
+
+    ref = get_standard_gate_name_mapping().get(op.name)
+    if ref is None or getattr(ref, "num_qubits", None) != op.num_qubits:
+        return False
+    return getattr(op, "base_class", type(op)) is getattr(ref, "base_class", type(ref))
 
 
 def noisy_layers(qc, allow_multi=False):
@@ -413,6 +437,12 @@ def noisy_layers(qc, allow_multi=False):
             raise ValueError(f"инструкция {name} запрещена: модель ошибок описывает только гейты")
         if len(qs) > 2 and not allow_multi:
             raise ValueError(f"гейт {name} на {len(qs)} кубитах запрещён: разложите его на одно- и двухкубитные")
+        if not allow_multi and not _is_library_gate(inst.operation):
+            # шум начисляется на каждую инструкцию: свой гейт (oracle, unitary, «cx» со своим определением)
+            # спрятал бы под один шаг шума целую подсхему
+            raise ValueError(
+                f"гейт {name} запрещён в задаче с шумом: используйте гейты стандартной библиотеки Qiskit"
+            )
         t = max((times.get(q, 0) for q in qs), default=0)
         for q in qs:
             times[q] = t + 1
@@ -528,4 +558,4 @@ def noise_verdict(value, threshold, what="точность"):
     """Сообщение для вердикта NZ (каскад судьи узнаёт его по слову «шум»)."""
     if value + NOISE_TOL >= threshold:
         return True, ""
-    return False, f"не выдержал шум: {what} {value:.4f} ниже порога {threshold:.4f}"
+    return False, f"не выдержал шум: {what} {value:.6f} ниже порога {threshold:.6f} (на {threshold - value:.2e})"

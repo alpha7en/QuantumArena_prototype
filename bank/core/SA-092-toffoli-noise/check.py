@@ -13,8 +13,7 @@ def verify(solve, task, kit):
     if not ok:
         return False, msg
     U = Operator(qc).data
-    overlap = abs(np.trace(TARGET.conj().T @ U)) / 8
-    if overlap < 1 - 1e-6:
+    if U.shape != TARGET.shape or abs(np.trace(TARGET.conj().T @ U)) / 8 < 1 - 1e-6:
         return False, "схема не совпадает с CCX"
     noise = task["noise"]
     try:
@@ -95,7 +94,27 @@ def swapped_t():
     return qc
 
 
+def fake_cx_packing():
+    """Последний блок CX·T·T†·CX упакован в свой гейт по имени «cx»: шум начислился бы один раз."""
+    from qiskit.circuit import Gate
+
+    qc = _six()
+    tail = QuantumCircuit(2)
+    tail.cx(0, 1)
+    tail.t(0)
+    tail.tdg(1)
+    tail.cx(0, 1)
+    packed = qc.copy_empty_like()
+    for inst in qc.data[:-4]:
+        packed.append(inst)
+    fake = Gate("cx", 2, [])
+    fake.definition = tail
+    packed.append(fake, [0, 1])
+    return packed
+
+
 WRONG = {
     "восемь CX через управляемый sqrt(X): ниже порога": eight_cx,
+    "блок из двух CX упакован в свой гейт «cx»": fake_cx_packing,
     "T и T† перепутаны": swapped_t,
 }
