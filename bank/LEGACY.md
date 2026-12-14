@@ -24,7 +24,7 @@
 | 5 | `cz-kick` | CZ из CX | T2.1 | `any` · `fixed` · `eq_phase` | `fact` | 1 | SA-011 |
 | 6 | `qft-4` | QFT, 4 кубита | T2.5 | `any` · `fixed` · `eq_phase` | `generalize` | 2 | SA-016 |
 | 7 | `teleport` | Телепортация (отложенное измерение) | T6.2 | `any` · `fixed` · `channel` | `combo` | 2 | SR-127; SA-049 |
-| 8 | `noisy-bell` | Белл в шумном канале | T5.5 | `zero` · `fixed` · `fidelity` | `constraint` | 2 | SR-120 |
+| 8 | `noisy-bell` | Белл в шумном канале | T5.5 | `zero` · `fixed` · `fidelity` | `constraint` | 2 | SA-088 |
 | 9 | `parity` | Проверка чётности | T3.1 | `reg_anc` · `fixed` · `eq_anc_phase` | `fact` | 1 | SA-020 (вариант) |
 | 10 | `syndrome` | Синдром кода повторения | T6.3 | `reg_anc` · `fixed` · `eq_anc_phase` | `fact` | 2 | SR-132; SA-052 |
 | 11 | `swap-cx` | SWAP из трёх CX | T2.3 | `any` · `fixed` · `eq_phase` | `fact` | 1 | SA-065 |
